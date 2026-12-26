@@ -179,7 +179,7 @@ const VIEWS = {
       ${cells.map((d) => `<button data-act="sel" data-v="${d}" aria-pressed="${d === sel}" class="${d.slice(0, 7) !== month ? 'out' : ''} ${d === S.today() ? 'now' : ''} ${S.nobodyPickup(d) ? 'alert' : ''}" aria-label="${
         esc(`${md(d)} ${['a', 'b'].map((w) => { const s = S.status(d, w); return `${name(w)} ${workText(s)} ${s.pickup === 'no' ? t('cantPick') : ''} ${s.note}`; }).join(' ')} ${S.eventsOn(d).map((e) => `${e.time || ''} ${e.title}`).join(' ')}`)}"><b>${S.parse(d).getDate()}</b>${['a', 'b'].map((w) => {
           const s = S.status(d, w);
-          return s.work || s.tag || s.pickup === 'no' || s.note ? `<span class="mini m-${w} ${s.work}">${esc(s.tag) || (s.work ? t(s.work) : '　')}${s.pickup === 'no' ? '<i></i>' : ''}</span>` : '<span class="mini"></span>';
+          return s.work || s.tag || s.pickup === 'no' || s.note ? `<span class="mini m-${w} ${s.work}">${s.pickup === 'no' ? '<i></i>' : ''}${esc(s.tag) || (s.work ? t(s.work) : '　')}</span>` : '';
         }).join('')}${miniEvents(d)}</button>`).join('')}</div>
       <p class="hint key">${person('a')}${person('b')}<span>${t('legend')}</span></p>
       <section><h2>${md(sel)}（${wd(S.dow(sel))}）</h2>${warn(sel)}${statusItem(sel, 'a')}${statusItem(sel, 'b')}${mealItem(sel, t('dinner'))}${eventItems(sel)}
