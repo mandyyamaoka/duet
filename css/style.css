@@ -68,18 +68,18 @@ h2 { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
 /* 行事曆 */
 .grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px 2px; margin: 0 -12px; }
 .wd { text-align: center; font-size: 11px; color: var(--soft); }
-.grid button { border-radius: 8px; padding: 4px 3px 5px; display: grid; gap: 2px; align-content: start; min-height: 66px; }
+.grid button { border-radius: 8px; padding: 4px 1px 5px; grid-template-columns: minmax(0, 1fr); display: grid; gap: 2px; align-content: start; min-height: 66px; }
 .grid button b { font-size: 13px; line-height: 20px; text-align: center; font-weight: 600; } .grid .out { opacity: .35; } .grid .alert b { color: var(--bad); }
 .grid .now { background: var(--now); }
 .grid [aria-pressed=true] { background: var(--ink); } .grid [aria-pressed=true] > b { color: var(--on-ink); }
 /* 出社＝淡色底，在家、休假＝只有文字；選取的日子變黑時，底色和文字一起換 */
-.mini { --tone: var(--ink); --paper: var(--bg); --c: var(--ink); font-size: 10.5px; line-height: 17px; height: 17px; padding: 0 4px; border-radius: 4px; position: relative; white-space: nowrap; overflow: hidden; color: color-mix(in srgb, var(--c) 60%, var(--tone)); }
+.mini { --tone: var(--ink); --paper: var(--bg); --c: var(--ink); font-size: 10.5px; line-height: 14px; padding: 1.5px 2px; border-radius: 4px; text-align: center; overflow-wrap: anywhere; min-width: 0; color: color-mix(in srgb, var(--c) 60%, var(--tone)); }
 .m-a { --c: var(--a); } .m-b { --c: var(--b); }
 .mini.office { background: color-mix(in srgb, var(--c) 18%, var(--paper)); } .mini.shared { background: color-mix(in srgb, var(--ink) 9%, transparent); }
 .grid [aria-pressed=true] .mini { --tone: var(--on-ink); --paper: var(--ink); color: color-mix(in srgb, var(--c) 30%, var(--tone)); }
 .grid [aria-pressed=true] .mini.office { background: color-mix(in srgb, var(--c) 38%, var(--paper)); color: var(--on-ink); }
 .grid [aria-pressed=true] .mini.shared { background: color-mix(in srgb, var(--on-ink) 18%, transparent); color: var(--on-ink); } .grid [aria-pressed=true] .mini.more { color: var(--on-ink); }
-.mini i { position: absolute; top: 6px; right: 3px; width: 6px; height: 6px; border-radius: 50%; background: var(--bad); }
+.mini i { float: right; margin: 4px 1px 0; width: 6px; height: 6px; border-radius: 50%; background: var(--bad); }
 .mini.more { color: var(--soft); }
 .grid [aria-pressed=true] .mini i { background: light-dark(#FF7B75, #CB3F3F); }
 .key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: -14px; }
