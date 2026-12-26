@@ -33,7 +33,16 @@ const seg = (act, val, opts, data = '') => `<div class="seg" role="group">${opts
   `<button data-act="${act}" data-v="${v}" ${data} class="${c}" aria-pressed="${v === (val || '')}">${esc(l)}</button>`).join('')}</div>`;
 
 // 重畫時保留正在輸入的內容；中文／日文輸入法選字時先不重畫
-let composing = false, dirty = false;
+let composing = null, dirty = false;
+// 選字中的欄位被移除或失去焦點時，瀏覽器不一定會送出 compositionend，所以每次都看實際狀態
+const isComposing = () => !!composing && composing.isConnected && document.activeElement === composing;
+// 按下任何按鈕前先結束輸入：確定選字中的文字，並存好正在改的欄位
+function endInput() {
+  const a = document.activeElement;
+  if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && !/checkbox|radio/.test(a.type)) a.blur();
+  composing = null;
+  saveFields();
+}
 function paint(node, html) {
   const a = document.activeElement;
   const keep = a?.id && node.contains(a) && /INPUT|TEXTAREA/.test(a.tagName) && { id: a.id, v: a.value, s: a.selectionStart, e: a.selectionEnd };
@@ -44,14 +53,14 @@ function paint(node, html) {
   if (n) { n.value = keep.v; n.focus({ preventScroll: true }); try { n.setSelectionRange(keep.s, keep.e); } catch (e) {} }
 }
 function render() {
-  if (composing) { dirty = true; return; }
+  if (isComposing()) { dirty = true; return; }
   dirty = false;
   ['a', 'b'].forEach((w) => document.documentElement.style.setProperty('--' + w, COLORS[colorOf(w)]));
   paint($('#app'), SCREENS[screen]());
   if (sheet) drawSheet(); else hideSheet();
 }
-document.addEventListener('compositionstart', () => { composing = true; });
-document.addEventListener('compositionend', () => { composing = false; if (dirty) setTimeout(render); });
+document.addEventListener('compositionstart', (e) => { composing = e.target; });
+document.addEventListener('compositionend', () => { composing = null; if (dirty) setTimeout(render); });
 
 let toastTimer;
 function toast(msg) {
@@ -229,7 +238,8 @@ const SHEETS = {
     const m = S.meal(date), used = new Set(m.dishes.map((x) => S.recipeOf(x)?.id));
     const pick = S.recipes().filter((r) => !used.has(r.id));
     return `${head(dayTitle(date))}
-      ${m.dishes.length ? `<ul class="picked">${m.dishes.map((x, i) => `<li><button data-act="dish" data-date="${date}" data-v="${i}"><strong>${esc(S.dishName(x))}</strong><small>${t(S.recipeOf(x) ? 'hasRecipe' : 'addRecipe')}</small></button>
+      ${m.dishes.length ? `<ul class="picked">${m.dishes.map((x, i) => `<li><input id="dn-${i}" data-change="dishname" data-v="${i}" maxlength="40" aria-label="${t('name')}" value="${esc(S.dishName(x))}">
+        <button class="link" data-act="dish" data-date="${date}" data-v="${i}">${t(S.recipeOf(x) ? 'hasRecipe' : 'addRecipe')}</button>
         <button class="ic" data-act="undish" data-v="${i}" aria-label="${esc(t('remove', S.dishName(x)))}">${icon('x')}</button></li>`).join('')}</ul>` : ''}
       <form class="inline" data-form="dish"><input id="dish" placeholder="${t('dishPh')}" aria-label="${t('addDish')}" maxlength="40" required><button class="sub-btn">${t('add')}</button></form>
       ${pick.length ? `<h3>${t('fromRecipes')}</h3><div class="picks">${pick.map((r) => `<button data-act="pick" data-v="${esc(r.id)}">${esc(r.name)}</button>`).join('')}</div>` : ''}
@@ -317,7 +327,7 @@ const ACT = {
   me: (v) => { me = v; localStorage.setItem(ME, v); screen = 'app'; render(); },
   meal: (v) => openSheet('meal', { date: v }),
   day: (v) => openSheet('day', { date: v }),
-  dish: (v, d) => { const x = S.meal(d.date).dishes[v], r = S.recipeOf(x); r ? openSheet('recipe', { id: r.id }) : openSheet('editRecipe', { preset: x.name }); },
+  dish: (v, d) => { const x = S.meal(d.date).dishes[v], r = S.recipeOf(x); r ? openSheet('recipe', { id: r.id }) : openSheet('editRecipe', { preset: x.name, link: { date: d.date, i: +v } }); },
   pick: (v) => setDishes([...S.meal(sheet.date).dishes, { id: v, name: S.db.recipes[v].name }]),
   undish: (v) => setDishes(S.meal(sheet.date).dishes.filter((_, i) => i !== +v)),
   cook: (v) => S.put('meals', sheet.date, { cook: v || null }),
@@ -394,21 +404,34 @@ const FORM = {
     const r = { name: g('name'), url: g('url'), ingredients: g('ingredients'), steps: g('steps') };
     if (!r.name) return;
     if (r.url && !/^https?:\/\//i.test(r.url)) return toast(t('badUrl'));
-    S.put('recipes', sheet.id || S.newId(), r);
+    const id = sheet.id || S.newId(), before = S.db.recipes?.[id]?.name;
+    if (before && before !== r.name) S.linkDishes(before, id);
+    S.put('recipes', id, r);
+    if (sheet.link) {
+      const { date, i } = sheet.link;
+      S.put('meals', date, { dishes: S.meal(date).dishes.map((x, n) => (n === i ? { id, name: r.name } : x)) });
+    }
     closeSheet();
   },
 };
 const CHANGE = {
+  dishname: (el) => {
+    const list = S.meal(sheet.date).dishes, i = +el.dataset.v, v = el.value.trim();
+    if (!list[i] || v === S.dishName(list[i])) return;
+    if (!v) { el.value = S.dishName(list[i]); return; }
+    const r = S.recipeOf({ name: v });
+    setDishes(list.map((x, n) => (n === i ? (r ? { id: r.id, name: r.name } : { name: v }) : x)));
+  },
   mnote: (el) => S.put('meals', sheet.date, { note: el.value.trim() }),
   dnote: (el) => S.setStatus(sheet.date, el.dataset.w, { note: el.value.trim() }),
   usual: (el) => S.put('meta', 'settings', { pattern: { [sheet.who]: { [el.dataset.d]: { [el.dataset.f]: el.value } } } }),
   buy: (el) => S.put('weeks', mon, { bought: { [el.dataset.k]: el.checked ? el.dataset.stamp : '' } }),
   name: (el) => { const v = el.value.trim(); if (v && v !== name(S.other(el.dataset.w))) S.put('meta', 'settings', { names: { [el.dataset.w]: v } }); else { toast(t('needNames')); el.value = name(el.dataset.w); } },
 };
-document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (el) ACT[el.dataset.act](el.dataset.v, el.dataset, el); });
-document.addEventListener('submit', (e) => { e.preventDefault(); FORM[e.target.dataset.form](e.target); });
+document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (!el) return; endInput(); ACT[el.dataset.act](el.dataset.v, el.dataset, el); });
+document.addEventListener('submit', (e) => { e.preventDefault(); endInput(); FORM[e.target.dataset.form](e.target); });
 document.addEventListener('change', (e) => { const k = e.target.dataset.change; if (k) CHANGE[k](e.target); });
-document.addEventListener('focusout', (e) => saveField(e.target));
+document.addEventListener('focusout', (e) => { saveField(e.target); if (dirty) setTimeout(render); });
 document.addEventListener('input', (e) => { if (e.target.id === 'q') { query = e.target.value; $('#rlist').innerHTML = recipeList(); } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet && !e.isComposing) closeSheet(); });
 

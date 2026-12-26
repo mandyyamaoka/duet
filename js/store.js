@@ -24,8 +24,22 @@ export function connect(c, id, onChange, onError) {
 }
 export function disconnect() { unsub?.(); unsub = null; db = {}; }
 // 離線時 Promise 會等到連線才完成，所以不等待，只處理錯誤
-export const put = (col, id, data) => { cloud.put(uid, col, id, data).catch(onErr); };
-export const del = (col, id) => { cloud.del(uid, col, id).catch(onErr); };
+// 先更新手上的資料再送出，連續快速操作時後一步才不會用到舊資料
+const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const merged = (a, b) => {
+  const o = { ...(isMap(a) ? a : {}) };
+  for (const k in b) o[k] = isMap(b[k]) ? merged(o[k], b[k]) : b[k];
+  return o;
+};
+export const put = (col, id, data) => {
+  db[col] = { ...db[col], [id]: merged(db[col]?.[id], data) };
+  cloud.put(uid, col, id, data).catch(onErr);
+};
+export const del = (col, id) => {
+  const { [id]: _, ...rest } = db[col] || {};
+  db[col] = rest;
+  cloud.del(uid, col, id).catch(onErr);
+};
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
 // ---------- 日期 ----------
@@ -49,6 +63,13 @@ const same = (x, y) => x.trim().toLowerCase() === y.trim().toLowerCase();
 export function recipeOf(dish) {
   if (dish.id && db.recipes?.[dish.id]) return { id: dish.id, ...db.recipes[dish.id] };
   return recipes().find((r) => same(r.name, dish.name)) || null;
+}
+// 食譜改名前，把只靠名稱對應的菜綁到食譜上，菜單才會跟著改名
+export function linkDishes(name, id) {
+  for (const date of Object.keys(db.meals || {})) {
+    const { dishes } = meal(date);
+    if (dishes.some((x) => !x.id && same(x.name, name))) put('meals', date, { dishes: dishes.map((x) => (!x.id && same(x.name, name) ? { id, name } : x)) });
+  }
 }
 export const dishName = (dish) => recipeOf(dish)?.name || dish.name;
 
