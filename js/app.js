@@ -7,7 +7,7 @@ const ME = 'futari-week.me';
 const local = ['localhost', '127.0.0.1'].includes(location.hostname);
 const trial = local && new URLSearchParams(location.search).has('fakecloud'); // 試用版：模擬雲端，不用帳號
 let cloud, authMsg = '', me = localStorage.getItem(ME), screen = 'loading', tab = 'today';
-let mon = S.monday(S.today()), month = S.today().slice(0, 7), sel = S.today(), menuMode = 'menu', query = '', sheet = null;
+let week = S.weekStart(S.today()), month = S.today().slice(0, 7), sel = S.today(), query = '', sheet = null;
 
 // ---------- 共用 ----------
 const name = (w) => S.settings().names[w];
@@ -19,6 +19,7 @@ const colorOf = (w) => { const c = S.settings()?.colors?.[w]; return COLORS[c] ?
 const I = {
   today: '<path d="M4 11h16a8 8 0 0 1-16 0ZM9 21h6M9 3c-1 1.5 1 2.500 0 4M13 3c-1 1.500 1 2.500 0 4"/>',
   menu: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  shop: '<path d="M5 8h14l-1 12H6ZM9 10V7a3 3 0 0 1 6 0v3"/>',
   cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',
   recipes: '<path d="M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2ZM5 17a2 2 0 0 1 2-1h12M9 8h6"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
@@ -100,16 +101,18 @@ const SCREENS = {
     ${['a', 'b'].map((w) => `<button class="who who-${w}" data-act="me" data-v="${w}">${esc(name(w))}</button>`).join('')}</main>`,
   app: () => `<header>${HEAD[tab]()}<button class="ic" data-act="settings" aria-label="${t('settings')}">${icon('settings')}</button></header>
     <main>${VIEWS[tab]()}</main>
-    <nav>${['today', 'menu', 'cal', 'recipes'].map((k) =>
+    <nav>${['today', 'menu', 'shop', 'cal', 'recipes'].map((k) =>
       `<button data-act="tab" data-v="${k}" ${k === tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('')}</nav>`,
 };
 
-// ---------- 四個分頁 ----------
+// ---------- 五個分頁 ----------
 const pager = (act, step, prev, next) => `<button class="ic" data-act="${act}" data-v="-${step}" aria-label="${t(prev)}">${icon('left')}</button><button class="ic" data-act="${act}" data-v="${step}" aria-label="${t(next)}">${icon('right')}</button>`;
 // 標題就是日期；點月份或週的標題會回到今天
+// 菜單和採買清單看的是同一週
+const weekHead = () => `<h1><button data-act="week" data-v="0">${md(week)} – ${md(S.addDays(week, 6))}${week === S.weekStart(S.today()) ? `<small>${t('thisWeek')}</small>` : ''}</button></h1>${pager('week', 7, 'prev', 'next')}`;
 const HEAD = {
   today: () => `<h1>${md(S.today())}<small>${wd(S.dow(S.today()))}</small></h1>`,
-  menu: () => `<h1><button data-act="week" data-v="0">${md(mon)} – ${md(S.addDays(mon, 6))}${mon === S.monday(S.today()) ? `<small>${t('thisWeek')}</small>` : ''}</button></h1>${pager('week', 7, 'prev', 'next')}`,
+  menu: () => weekHead(), shop: () => weekHead(),
   cal: () => `<h1><button data-act="month" data-v="0">${+month.slice(5)}<small>${month.slice(0, 4)}</small></button></h1>${pager('month', 1, 'prevM', 'nextM')}`,
   recipes: () => `<h1>${t('recipes')}</h1><button class="ic" data-act="newrecipe" aria-label="${t('newRecipe')}">${icon('plus')}</button>`,
 };
@@ -121,14 +124,17 @@ const mealItem = (date, label) => {
   const m = S.meal(date);
   return item('meal', date, label, `${names(m)}${m.dishes.length ? `<small>${cookLine(m)}</small>` : ''}${m.note ? `<small>${esc(m.note)}</small>` : ''}`);
 };
-const statusText = (s) => `${t(s.work || 'unset')}${s.pickup === 'no' ? ` <em class="bad">${t('cantPick')}</em>` : ''}`;
+const workText = (s) => [s.work && t(s.work), s.tag].filter(Boolean).join('・') || t('unset');
+const statusText = (s) => `${esc(workText(s))}${s.pickup === 'no' ? ` <em class="bad">${t('cantPick')}</em>` : ''}`;
 const statusItem = (date, w) => {
   const s = S.status(date, w);
-  return item('day', date, person(w), `${s.work || s.pickup ? statusText(s) : `<span class="dim">${t('unset')}</span>`}${s.pickup === 'yes' ? `<small>${t('canPick')}</small>` : ''}${s.note ? `<small>${esc(s.note)}</small>` : ''}`);
+  return item('day', date, person(w), `${s.work || s.tag || s.pickup ? statusText(s) : `<span class="dim">${t('unset')}</span>`}${s.pickup === 'yes' ? `<small>${t('canPick')}</small>` : ''}${s.note ? `<small>${esc(s.note)}</small>` : ''}`);
 };
+// 今日頁只列出有填予定的人
+const plannedItems = (date) => ['a', 'b'].filter((w) => S.hasPlan(date, w)).map((w) => statusItem(date, w)).join('');
 const eventItems = (date) => S.eventsOn(date).map((e) => item('event', esc(e.id), esc(e.time || t('allDay')), `${esc(e.title)}${e.note ? `<small>${esc(e.note)}</small>` : ''}`)).join('');
 const both = (date) => {
-  const known = ['a', 'b'].filter((w) => { const x = S.status(date, w); return x.work || x.pickup === 'no'; });
+  const known = ['a', 'b'].filter((w) => { const x = S.status(date, w); return x.work || x.tag || x.pickup === 'no'; });
   const evs = S.eventsOn(date);
   return known.length || evs.length ? `<span class="both">${known.map((w) => `<span>${person(w)} ${statusText(S.status(date, w))}</span>`).join('')}${evs.map((e) => `<span>${esc(`${e.time || ''} ${e.title}`.trim())}</span>`).join('')}</span>` : '';
 };
@@ -141,38 +147,39 @@ const miniEvents = (d) => {
 
 const VIEWS = {
   today() {
-    const d = S.today(), m = S.meal(d), tm = S.addDays(d, 1), nw = S.addDays(S.monday(d), 7), np = S.planner(nw);
+    const d = S.today(), m = S.meal(d), tm = S.addDays(d, 1), nw = S.addDays(S.weekStart(d), 7), np = S.planner(nw);
+    const plans = `${warn(d)}${plannedItems(d)}${eventItems(d)}`;
     const left = S.weekDays(nw).filter((x) => !S.meal(x).dishes.length).length;
     return `<section class="tonight"><h2>${t('tonight')}</h2>
       ${m.dishes.length ? `<ul>${m.dishes.map((x, i) => `<li><button data-act="dish" data-date="${d}" data-v="${i}"><strong>${esc(S.dishName(x))}</strong><small>${
         t(S.recipeOf(x) ? 'hasRecipe' : 'addRecipe')}</small></button></li>`).join('')}</ul>` : ''}
       ${m.dishes.length ? item('meal', d, t('cook'), `${m.cook ? person(m.cook) : `<span class="dim">${t('undecided')}</span>`}${m.note ? `<small>${esc(m.note)}</small>` : ''}`, t('edit'))
         : `<button class="add" data-act="meal" data-v="${d}">${icon('plus')}${t('decide')}</button>`}</section>
-    <section><h2>${t('status')}</h2>${warn(d)}${statusItem(d, 'a')}${statusItem(d, 'b')}${eventItems(d)}</section>
-    <section><h2>${t('tomorrow')}</h2>${warn(tm)}${mealItem(tm, t('dinner'))}${statusItem(tm, 'a')}${statusItem(tm, 'b')}${eventItems(tm)}</section>
+    ${plans ? `<section><h2>${t('status')}</h2>${plans}</section>` : ''}
+    <section><h2>${t('tomorrow')}</h2>${warn(tm)}${mealItem(tm, t('dinner'))}${plannedItems(tm)}${eventItems(tm)}</section>
     <section><h2>${t('nextWeek')}</h2>${item('gotoweek', nw, md(nw), t('nextWeekBy', person(np)), left ? t('leftDays', left) : t('allSet'))}</section>`;
   },
   menu() {
-    const pl = S.planner(mon), nth = S.turnWeek(mon);
+    const pl = S.planner(week), nth = S.turnWeek(week);
     return `<div class="planner"><span>${t('planBy', person(pl))}${nth && S.interval() > 1 ? `<small>${t('nthOf', nth, S.interval())}</small>` : ''}</span><button class="link" data-act="swap">${t('swap')}</button></div>
-      ${seg('mode', menuMode, [['menu', t('menu')], ['shop', t('shop')]])}
-      ${menuMode === 'menu' ? `<ol class="week">${S.weekDays(mon).map((d) => {
+      <ol class="week">${S.weekDays(week).map((d) => {
         const m = S.meal(d);
         return `<li class="${d === S.today() ? 'now' : ''} ${d < S.today() ? 'past' : ''}"><button data-act="meal" data-v="${d}">
           <span class="date"><b>${S.parse(d).getDate()}</b>${wd(S.dow(d))}</span>
           <span class="body">${m.dishes.length ? `<strong>${m.dishes.map((x) => esc(S.dishName(x))).join('<br>')}</strong><span class="who-cooks">${cookLine(m)}</span>` : `<span class="dim">${t('noDish')}</span>`}
           ${m.note ? `<small>${esc(m.note)}</small>` : ''}${both(d)}</span></button></li>`;
-      }).join('')}</ol><button class="add" data-act="copyweek">${icon('copy')}${t('copy')}</button>` : shopView()}`;
+      }).join('')}</ol><button class="add" data-act="copyweek">${icon('copy')}${t('copy')}</button>`;
   },
+  shop: () => shopView(),
   cal() {
     const start = S.monday(`${month}-01`);
     const cells = Array.from({ length: 42 }, (_, i) => S.addDays(start, i));
     while (cells[cells.length - 7].slice(0, 7) !== month) cells.splice(-7);
     return `<div class="grid">${[1, 2, 3, 4, 5, 6, 0].map((i) => `<span class="wd">${wd(i)}</span>`).join('')}
       ${cells.map((d) => `<button data-act="sel" data-v="${d}" aria-pressed="${d === sel}" class="${d.slice(0, 7) !== month ? 'out' : ''} ${d === S.today() ? 'now' : ''} ${S.nobodyPickup(d) ? 'alert' : ''}" aria-label="${
-        esc(`${md(d)} ${['a', 'b'].map((w) => { const s = S.status(d, w); return `${name(w)} ${t(s.work || 'unset')} ${s.pickup === 'no' ? t('cantPick') : ''} ${s.note}`; }).join(' ')} ${S.eventsOn(d).map((e) => `${e.time || ''} ${e.title}`).join(' ')}`)}"><b>${S.parse(d).getDate()}</b>${['a', 'b'].map((w) => {
+        esc(`${md(d)} ${['a', 'b'].map((w) => { const s = S.status(d, w); return `${name(w)} ${workText(s)} ${s.pickup === 'no' ? t('cantPick') : ''} ${s.note}`; }).join(' ')} ${S.eventsOn(d).map((e) => `${e.time || ''} ${e.title}`).join(' ')}`)}"><b>${S.parse(d).getDate()}</b>${['a', 'b'].map((w) => {
           const s = S.status(d, w);
-          return s.work || s.pickup === 'no' || s.note ? `<span class="mini m-${w} ${s.work}">${s.work ? t(s.work) : '　'}${s.pickup === 'no' ? '<i></i>' : ''}</span>` : '<span class="mini"></span>';
+          return s.work || s.tag || s.pickup === 'no' || s.note ? `<span class="mini m-${w} ${s.work}">${esc(s.tag) || (s.work ? t(s.work) : '　')}${s.pickup === 'no' ? '<i></i>' : ''}</span>` : '<span class="mini"></span>';
         }).join('')}${miniEvents(d)}</button>`).join('')}</div>
       <p class="hint key">${person('a')}${person('b')}<span>${t('legend')}</span></p>
       <section><h2>${md(sel)}（${wd(S.dow(sel))}）</h2>${warn(sel)}${statusItem(sel, 'a')}${statusItem(sel, 'b')}${mealItem(sel, t('dinner'))}${eventItems(sel)}
@@ -190,7 +197,7 @@ function recipeList() {
   return `<ul class="rlist">${hit.map((r) => { const l = S.lastCooked(r); return `<li><button data-act="recipe" data-v="${esc(r.id)}"><strong>${esc(r.name)}</strong><small>${l ? t('last', md(l)) : t('never')}</small></button></li>`; }).join('')}</ul>`;
 }
 function shopView() {
-  const { list, missing } = S.shopping(mon);
+  const { list, missing } = S.shopping(week);
   return `${list.length ? `<p class="hint">${t('bought', list.filter((i) => i.done).length, list.length)}</p><ul class="shop">${list.map((i) =>
     `<li><label><input type="checkbox" data-change="buy" data-k="${esc(i.key)}" data-stamp="${esc(i.stamp)}" ${i.done ? 'checked' : ''}><span><strong>${esc(i.name)}</strong> ${esc(i.qty)}${
       i.from ? `<small>${esc(i.from)}</small>` : ''}</span></label>${i.extra ? `<button class="ic" data-act="unextra" data-v="${esc(i.name)}" aria-label="${esc(t('remove', i.name))}">${icon('x')}</button>` : ''}</li>`).join('')}</ul>`
@@ -252,6 +259,7 @@ const SHEETS = {
       const s = S.status(date, w);
       return `<section class="pblock">${person(w)}${s.custom ? `<button class="link" data-act="resetday" data-w="${w}">${t('reset')}</button>` : ''}
         <h3>${t('work')}</h3>${seg('work', s.work, [['office', t('office')], ['home', t('home')], ['off', t('off')], ['', t('unset')]], `data-w="${w}"`)}
+        <input id="dt-${w}" data-change="dtag" data-w="${w}" maxlength="20" aria-label="${esc(`${name(w)} ${t('tag')}`)}" placeholder="${t('tagPh')}" value="${esc(s.tag)}">
         <h3>${t('pickup')}</h3>${seg('pickup', s.pickup, [['yes', t('yes')], ['no', t('no')], ['', t('unset')]], `data-w="${w}"`)}
         <label>${t('note')}<input id="dn-${w}" data-change="dnote" data-w="${w}" maxlength="80" placeholder="${t('dayNotePh')}" value="${esc(s.note)}"></label></section>`;
     }).join('')}`;
@@ -272,7 +280,8 @@ const SHEETS = {
       ${ing.length ? `<h3>${t('ingredients')}</h3><ul class="ing">${ing.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>` : ''}
       ${r.steps ? `<h3>${t('steps')}</h3><p class="steps">${esc(r.steps)}</p>` : ''}
       ${!ing.length && !r.steps ? `<p class="hint">${t('noDetail')}</p>` : ''}
-      <button class="sub-btn" data-act="editrecipe">${t('edit')}</button>`;
+      <button class="sub-btn" data-act="editrecipe">${t('edit')}</button>
+      <button class="danger" data-act="delrecipe">${t('del')}</button>`;
   },
   editRecipe({ id, preset }) {
     const r = { name: preset || '', ...(id && S.db.recipes?.[id]) };
@@ -284,8 +293,8 @@ const SHEETS = {
       ${id ? `<button class="danger" data-act="delrecipe">${t('del')}</button>` : ''}`;
   },
   copyWeek() {
-    const past = S.pastWeeks(mon);
-    return `${head(t('copy'))}<p class="hint">${past.length ? t('copyLead', md(mon)) : t('copyEmpty')}</p>${past.slice(0, 20).map((w) =>
+    const past = S.pastWeeks(week);
+    return `${head(t('copy'))}<p class="hint">${past.length ? t('copyLead', md(week)) : t('copyEmpty')}</p>${past.slice(0, 20).map((w) =>
       item('copyfrom', w, md(w), S.weekDays(w).flatMap((d) => S.meal(d).dishes).map((x) => esc(S.dishName(x))).join('、'))).join('')}`;
   },
   editEvent({ id, date }) {
@@ -299,7 +308,7 @@ const SHEETS = {
   settings() {
     const s = S.settings(), ppl = [['a', name('a'), 'sa'], ['b', name('b'), 'sb']];
     return `${head(t('settings'))}<h3>${t('me')}</h3>${seg('me', me, ppl)}
-      <h3>${t('turn')}</h3>${seg('turn', S.planner(S.monday(S.today())), ppl)}
+      <h3>${t('turn')}</h3>${seg('turn', S.planner(S.weekStart(S.today())), ppl)}
       <h3>${t('interval')}</h3>${seg('interval', String(S.interval()), [['1', t('every', 1)], ['2', t('every', 2)]])}
       ${S.interval() > 1 ? `<h3>${t('turnWeek')}</h3>${seg('pos', String(thisTurn()), [['1', t('nth', 1)], ['2', t('nth', 2)]])}` : ''}
       <h3>${t('names')}</h3><div class="two">${['a', 'b'].map((w, i) => `<input id="nm-${w}" data-change="name" data-w="${w}" maxlength="8" aria-label="${t(i ? 'person2' : 'person1')}" value="${esc(name(w))}">`).join('')}</div>
@@ -311,12 +320,12 @@ const SHEETS = {
 };
 
 // ---------- 操作 ----------
-const thisTurn = () => S.turnWeek(S.monday(S.today())) || 1;
+const thisTurn = () => S.turnWeek(S.weekStart(S.today())) || 1;
 // 以這週為準重新起算：這週由 who 負責，而且是這一輪的第 pos 週
 function setTurn(who, pos, interval = S.interval()) {
-  const w = S.monday(S.today());
-  S.put('meta', 'settings', { interval, anchorPlanner: who, anchorWeek: S.addDays(w, -7 * (pos - 1)) });
-  if (S.db.weeks?.[w]?.planner) S.put('weeks', w, { planner: null });
+  const w = S.weekStart(S.today());
+  S.put('meta', 'settings', { interval, anchorPlanner: who, anchorWeek: S.addDays(S.weekKey(w), -7 * (pos - 1)) });
+  if (S.db.weeks?.[S.weekKey(w)]?.planner) S.put('weeks', S.weekKey(w), { planner: null });
 }
 const setDishes = (dishes) => S.put('meals', sheet.date, { dishes });
 const ACT = {
@@ -331,11 +340,10 @@ const ACT = {
   pick: (v) => setDishes([...S.meal(sheet.date).dishes, { id: v, name: S.db.recipes[v].name }]),
   undish: (v) => setDishes(S.meal(sheet.date).dishes.filter((_, i) => i !== +v)),
   cook: (v) => S.put('meals', sheet.date, { cook: v || null }),
-  week: (v) => { mon = +v ? S.addDays(mon, +v) : S.monday(S.today()); render(); },
-  gotoweek: (v) => { mon = v; menuMode = 'menu'; ACT.tab('menu'); },
-  swap: () => S.put('weeks', mon, { planner: S.other(S.planner(mon)) }),
-  mode: (v) => { menuMode = v; render(); },
-  unextra: (v) => S.put('weeks', mon, { extras: { [v]: false }, bought: { ['+' + v]: '' } }),
+  week: (v) => { week = +v ? S.addDays(week, +v) : S.weekStart(S.today()); render(); },
+  gotoweek: (v) => { week = v; ACT.tab('menu'); },
+  swap: () => S.put('weeks', S.weekKey(week), { planner: S.other(S.planner(week)) }),
+  unextra: (v) => S.put('weeks', S.weekKey(week), { extras: { [v]: false }, bought: { ['+' + v]: '' } }),
   month: (v) => { const [y, m] = month.split('-').map(Number); month = +v ? S.ymd(new Date(y, m - 1 + +v, 1)).slice(0, 7) : S.today().slice(0, 7); sel = month === S.today().slice(0, 7) ? S.today() : `${month}-01`; render(); },
   sel: (v) => { sel = v; month = v.slice(0, 7); render(); },
   usual: () => openSheet('usual', { who: me }),
@@ -348,10 +356,10 @@ const ACT = {
   editrecipe: () => openSheet('editRecipe', { id: sheet.id }),
   delrecipe: (v, d, el) => {
     if (!el.dataset.sure) { el.dataset.sure = 1; el.textContent = t('delSure'); return; }
-    S.del('recipes', sheet.id); closeSheet();
+    S.removeRecipe(sheet.id); closeSheet();
   },
   copyweek: () => openSheet('copyWeek'),
-  copyfrom: (v) => { const n = S.copyWeek(v, mon); closeSheet(); toast(n ? t('copied', n) : t('copyNone')); },
+  copyfrom: (v) => { const n = S.copyWeek(v, week); closeSheet(); toast(n ? t('copied', n) : t('copyNone')); },
   newevent: (v) => openSheet('editEvent', { date: v }),
   event: (v) => openSheet('editEvent', { id: v }),
   delevent: (v, d, el) => {
@@ -360,8 +368,8 @@ const ACT = {
   },
   color: (v, d) => S.put('meta', 'settings', { colors: { [d.w]: v } }),
   turn: (v) => setTurn(v, thisTurn()),
-  pos: (v) => setTurn(S.planner(S.monday(S.today())), +v),
-  interval: (v) => setTurn(S.planner(S.monday(S.today())), 1, +v),
+  pos: (v) => setTurn(S.planner(S.weekStart(S.today())), +v),
+  interval: (v) => setTurn(S.planner(S.weekStart(S.today())), 1, +v),
   signup: () => doAuth('signUp'),
   trial: () => cloud.signIn('trial@example.com'),
   forgot: async () => {
@@ -376,7 +384,7 @@ const FORM = {
   setup: (f) => {
     const a = $('#na').value.trim(), b = $('#nb').value.trim();
     if (!a || !b || a === b) return toast(t('needNames'));
-    S.put('meta', 'settings', { names: { a, b }, anchorWeek: S.addDays(S.monday(S.today()), -7 * (f.elements.pos.value - 1)), anchorPlanner: f.elements.turn.value, interval: 2 });
+    S.put('meta', 'settings', { names: { a, b }, anchorWeek: S.addDays(S.weekKey(S.weekStart(S.today())), -7 * (f.elements.pos.value - 1)), anchorPlanner: f.elements.turn.value, interval: 2 });
   },
   dish: () => {
     const v = $('#dish').value.trim();
@@ -389,7 +397,7 @@ const FORM = {
     const v = $('#extra').value.trim();
     if (!v) return;
     $('#extra').value = '';
-    S.put('weeks', mon, { extras: { [v]: true } });
+    S.put('weeks', S.weekKey(week), { extras: { [v]: true } });
   },
   event: () => {
     const g = (k) => $('#e-' + k).value.trim();
@@ -423,9 +431,10 @@ const CHANGE = {
     setDishes(list.map((x, n) => (n === i ? (r ? { id: r.id, name: r.name } : { name: v }) : x)));
   },
   mnote: (el) => S.put('meals', sheet.date, { note: el.value.trim() }),
+  dtag: (el) => S.setStatus(sheet.date, el.dataset.w, { tag: el.value.trim() }),
   dnote: (el) => S.setStatus(sheet.date, el.dataset.w, { note: el.value.trim() }),
   usual: (el) => S.put('meta', 'settings', { pattern: { [sheet.who]: { [el.dataset.d]: { [el.dataset.f]: el.value } } } }),
-  buy: (el) => S.put('weeks', mon, { bought: { [el.dataset.k]: el.checked ? el.dataset.stamp : '' } }),
+  buy: (el) => S.put('weeks', S.weekKey(week), { bought: { [el.dataset.k]: el.checked ? el.dataset.stamp : '' } }),
   name: (el) => { const v = el.value.trim(); if (v && v !== name(S.other(el.dataset.w))) S.put('meta', 'settings', { names: { [el.dataset.w]: v } }); else { toast(t('needNames')); el.value = name(el.dataset.w); } },
 };
 document.addEventListener('click', (e) => { const el = e.target.closest('[data-act]'); if (!el) return; endInput(); ACT[el.dataset.act](el.dataset.v, el.dataset, el); });
@@ -468,7 +477,7 @@ async function boot() {
   let day = S.today();
   document.addEventListener('visibilitychange', () => {
     if (document.hidden || day === S.today()) return;
-    day = S.today(); mon = S.monday(day); month = day.slice(0, 7); sel = day; render();
+    day = S.today(); week = S.weekStart(day); month = day.slice(0, 7); sel = day; render();
   });
   if ('serviceWorker' in navigator && !local) navigator.serviceWorker.register('sw.js');
 }
